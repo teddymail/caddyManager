@@ -28,7 +28,7 @@ echo "==> 3/5 初始化本地登录凭据"
 if [ ! -f "$APP_DIR/.env" ]; then
   cp "$PROJECT_DIR/.env.example" "$APP_DIR/.env"
   chmod 600 "$APP_DIR/.env"
-  echo "已创建 $APP_DIR/.env（默认账号 admin，首次登录密码 nicaicaikan）"
+  echo "已创建 $APP_DIR/.env（初始账号密码见该文件）"
 else
   chmod 600 "$APP_DIR/.env"
   echo "保留已有 $APP_DIR/.env，不覆盖账号密码"
@@ -45,8 +45,8 @@ systemctl status $SERVICE --no-pager || true
 cat <<'MSG'
 
 安装完成。
-首次登录账号: admin
-首次登录密码: nicaicaikan（首次登录后会强制修改）
+首次登录账号和密码: 见 /opt/caddymanager/.env
+首次登录后会强制修改密码。
 
 如需在首次登录前自定义初始账号密码，请编辑:
   /opt/caddymanager/.env

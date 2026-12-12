@@ -324,10 +324,9 @@
     safeClose('account-modal');
     safeClose('password-modal');
     $('#login-error').classList.add('hidden');
+    $('#f-login-username').value = '';
     $('#f-login-password').value = '';
-    if (!$('#f-login-username').value.trim()) $('#f-login-username').value = 'admin';
-    $('#login-status').textContent = message
-      || '首次安装默认账号为 admin；未配置 .env 时初始密码为 nicaicaikan，首次登录后必须修改。';
+    $('#login-status').textContent = message || '请输入账号和密码后继续。';
     if (!$('#login-modal').open) $('#login-modal').showModal();
     setTimeout(() => $('#f-login-password').focus(), 0);
   }

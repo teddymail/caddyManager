@@ -33,12 +33,10 @@ server.listen(config.port, config.host, () => {
       ? '本地已验证密码'
       : config.authSource === 'env'
         ? '本地 .env / 环境变量初始凭据'
-        : '首次安装默认凭据';
-    console.log(`  鉴权: 账号密码登录（账号 ${config.adminUsername} · ${authSource}）`);
-    if (config.mustChangePassword && config.authSource === 'default') {
-      console.log('  首次登录: 必须修改密码；未配置 .env 时默认密码为 nicaicaikan');
-    } else if (config.mustChangePassword) {
-      console.log('  首次登录: 必须修改密码；初始密码来自本地 .env / 环境变量');
+        : '首次安装初始凭据';
+    console.log(`  鉴权: 账号密码登录（${authSource}）`);
+    if (config.mustChangePassword) {
+      console.log('  首次登录: 必须修改初始密码');
     }
   } else {
     console.log('  ⚠ 鉴权: 已关闭（AUTH_DISABLED）');
