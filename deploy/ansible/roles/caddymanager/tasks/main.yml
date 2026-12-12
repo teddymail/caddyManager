@@ -1,11 +1,4 @@
 ---
-- name: 计算访问令牌（手动指定优先，留空则自动生成）
-  ansible.builtin.set_fact:
-    caddymanager_auth_token: >-
-      {{ caddymanager_auth_token | trim if caddymanager_auth_token
-         else lookup('password', 'credentials/caddymanager_token chars=hexdigits length=32') }}
-  no_log: true
-
 - name: 检查 Caddy 是否已安装
   ansible.builtin.command: "{{ caddymanager_caddy_bin }} version"
   register: caddy_version
@@ -26,6 +19,26 @@
   loop:
     - "{{ caddymanager_app_dir }}"
     - "{{ caddymanager_app_dir }}/data"
+
+- name: 初始化本地登录凭据（已存在则不覆盖）
+  ansible.builtin.copy:
+    dest: "{{ caddymanager_app_dir }}/.env"
+    content: |
+      ADMIN_USERNAME={{ caddymanager_admin_username }}
+      ADMIN_PASSWORD={{ caddymanager_admin_password }}
+    owner: "{{ caddymanager_user }}"
+    group: "{{ caddymanager_user }}"
+    mode: "0600"
+    force: false
+  no_log: true
+
+- name: 收紧登录凭据文件权限
+  ansible.builtin.file:
+    path: "{{ caddymanager_app_dir }}/.env"
+    state: file
+    owner: "{{ caddymanager_user }}"
+    group: "{{ caddymanager_user }}"
+    mode: "0600"
 
 - name: 拷贝单文件二进制（无需 Node）
   ansible.builtin.copy:
@@ -60,13 +73,11 @@
     timeout: 30
     state: started
 
-- name: 健康检查（/api/status）
+- name: 健康检查（/api/health）
   ansible.builtin.uri:
-    url: "http://127.0.0.1:{{ caddymanager_port }}/api/status"
+    url: "http://127.0.0.1:{{ caddymanager_port }}/api/health"
     method: GET
     status_code: 200
-    headers:
-      Authorization: "Bearer {{ caddymanager_auth_token }}"
   register: health
   until: health.status == 200
   retries: 5
@@ -74,4 +85,4 @@
 
 - name: 输出部署结果
   ansible.builtin.debug:
-    msg: "Caddy Manager 部署完成：http://{{ inventory_hostname }}:{{ caddymanager_port }}（访问令牌见控制机 ./credentials/caddymanager_token）"
+    msg: "Caddy Manager 部署完成：http://{{ inventory_hostname }}:{{ caddymanager_port }}（首次账号 {{ caddymanager_admin_username }}，初始密码见目标机 {{ caddymanager_app_dir }}/.env）"

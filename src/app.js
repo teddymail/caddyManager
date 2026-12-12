@@ -13,10 +13,12 @@ import { saveSettings, detectCaddyfileCandidates } from './config.js';
 import { readLogTail, parseCaddyLogLine } from './logs.js';
 import { listBackups, restoreBackup, backupDirFor } from './backups.js';
 import { embeddedAssets } from './assets.generated.js';
+import { AuthManager, sessionCookie } from './auth.js';
 
 export function createApp(config, { store } = {}) {
   const app = { config, store: store || new Store(config.rulesFile, { seedExamples: config.seedExamples }) };
   const router = new Router();
+  const auth = config.authEnabled ? new AuthManager(config) : null;
 
   // 生成结果缓存：规则未变化时直接复用，避免重复生成
   let cachedCaddyfile = null;
@@ -57,11 +59,88 @@ export function createApp(config, { store } = {}) {
   }
 
   // ---------- 鉴权 ----------
-  function authorized(req) {
-    if (!config.authToken) return true;
-    const h = req.headers['authorization'] || '';
-    return h === `Bearer ${config.authToken}`;
+  function currentSession(req) {
+    return auth ? auth.getSession(req) : null;
   }
+
+  function authSessionPayload(req) {
+    if (!config.authEnabled) {
+      return {
+        authenticated: true,
+        authEnabled: false,
+        username: config.adminUsername,
+        mustChangePassword: false,
+      };
+    }
+    const session = currentSession(req);
+    return {
+      authenticated: Boolean(session),
+      authEnabled: true,
+      username: session ? session.username : null,
+      mustChangePassword: session ? session.mustChangePassword : false,
+    };
+  }
+
+  // ---------- 登录 / 会话 ----------
+  router.get('/api/health', (req, res) => {
+    sendJson(req, res, 200, { ok: true });
+  });
+
+  router.get('/api/auth/session', (req, res) => {
+    sendJson(req, res, 200, { ok: true, ...authSessionPayload(req) });
+  });
+
+  router.post('/api/auth/login', async (req, res) => {
+    if (!config.authEnabled) {
+      return sendJson(req, res, 200, {
+        ok: true,
+        authenticated: true,
+        authEnabled: false,
+        username: config.adminUsername,
+        mustChangePassword: false,
+      });
+    }
+    const body = await readBody(req);
+    const username = String(body.username || '').trim();
+    const password = String(body.password || '');
+    if (!auth.authenticate(username, password)) {
+      return sendError(req, res, 401, '账号或密码不正确', { code: 'INVALID_CREDENTIALS' });
+    }
+
+    auth.revokeSession(req);
+    const session = auth.createSession();
+    sendJson(req, res, 200, {
+      ok: true,
+      authenticated: true,
+      authEnabled: true,
+      username: session.username,
+      mustChangePassword: session.mustChangePassword,
+    }, { 'Set-Cookie': sessionCookie(session.token, req) });
+  });
+
+  router.post('/api/auth/logout', (req, res) => {
+    if (auth) auth.revokeSession(req);
+    sendJson(req, res, 200, { ok: true }, { 'Set-Cookie': sessionCookie('', req, { clear: true }) });
+  });
+
+  router.post('/api/auth/change-password', async (req, res) => {
+    if (!config.authEnabled) return sendError(req, res, 400, '当前已关闭账号密码鉴权');
+    const session = currentSession(req);
+    if (!session) return sendError(req, res, 401, '请先登录', { code: 'AUTH_REQUIRED' });
+
+    const body = await readBody(req);
+    const result = auth.changePassword(body.currentPassword, body.newPassword);
+    if (!result.ok) return sendError(req, res, 400, result.error, { code: 'PASSWORD_CHANGE_FAILED' });
+
+    auth.revokeAllSessions();
+    const nextSession = auth.createSession();
+    sendJson(req, res, 200, {
+      ok: true,
+      authenticated: true,
+      username: nextSession.username,
+      mustChangePassword: false,
+    }, { 'Set-Cookie': sessionCookie(nextSession.token, req) });
+  });
 
   // ---------- 状态 / 配置 ----------
   router.get('/api/status', async (req, res) => {
@@ -72,7 +151,8 @@ export function createApp(config, { store } = {}) {
       config: {
         caddyfilePath: config.caddyfilePath,
         rulesFile: config.rulesFile,
-        authEnabled: Boolean(config.authToken),
+        authEnabled: Boolean(config.authEnabled),
+        username: config.adminUsername,
       },
       rulesCount: app.store.list().length,
       permissions: {
@@ -101,7 +181,9 @@ export function createApp(config, { store } = {}) {
       caddyfilePath: config.caddyfilePath,
       source: config.caddyfilePathSource,
       envOverridden: Boolean(process.env.CADDYFILE_PATH),
-      authTokenSource: config.authTokenSource,
+      authSource: config.authSource,
+      username: config.adminUsername,
+      mustChangePassword: Boolean(config.mustChangePassword),
       runningCaddyConfig: running,
       caddyAccessLog: config.caddyAccessLog,
       caddyErrorLog: config.caddyErrorLog,
@@ -133,7 +215,8 @@ export function createApp(config, { store } = {}) {
       config.caddyfilePath = auto[0].path;
       config.caddyfilePathSource = auto[0].source;
     }
-    saveSettings(config.dataDir, { caddyfilePath: next });
+    config.settings = { ...(config.settings || {}), caddyfilePath: next };
+    saveSettings(config.dataDir, config.settings);
     sendJson(req, res, 200, {
       ok: true,
       caddyfilePath: config.caddyfilePath,
@@ -619,6 +702,13 @@ a{color:#60a5fa}
   const staticRoute = staticHandler(publicDir, { embedded: embeddedAssets });
 
   // ---------- 统一入口 ----------
+  const publicApiRoutes = new Set([
+    'GET /api/health',
+    'GET /api/auth/session',
+    'POST /api/auth/login',
+    'POST /api/auth/logout',
+  ]);
+
   const appHandler = async function handler(req, res) {
     const url = new URL(req.url, 'http://localhost');
     const start = Date.now();
@@ -628,9 +718,17 @@ a{color:#60a5fa}
     };
     try {
       if (url.pathname.startsWith('/api/')) {
-        if (!authorized(req)) {
-          sendError(req, res, 401, '未授权：请提供正确的 Bearer Token');
-          return log();
+        const routeKey = `${req.method} ${url.pathname}`;
+        if (config.authEnabled && !publicApiRoutes.has(routeKey)) {
+          const session = currentSession(req);
+          if (!session) {
+            sendError(req, res, 401, '请先登录', { code: 'AUTH_REQUIRED' });
+            return log();
+          }
+          if (session.mustChangePassword && url.pathname !== '/api/auth/change-password') {
+            sendError(req, res, 428, '首次登录必须先修改密码', { code: 'PASSWORD_CHANGE_REQUIRED' });
+            return log();
+          }
         }
         const handled = await router.handle(req, res, {});
         if (!handled) sendError(req, res, 404, '接口不存在');
@@ -659,6 +757,7 @@ a{color:#60a5fa}
 
   // ---------- DNS 看门狗（后台守护，供 server.js 启动） ----------
   appHandler.refreshDynamicRules = refreshDynamicRules;
+  appHandler.auth = auth;
   appHandler.startDnsWatcher = () => {
     if (appHandler._dnsTimer) return appHandler._dnsTimer;
     const tick = Math.max(1000, config.dnsWatchIntervalMs || 5000);

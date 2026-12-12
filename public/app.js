@@ -5,21 +5,35 @@
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => [...document.querySelectorAll(sel)];
   let meta = { defaultRule: {}, tlsModes: [] };
+  let appLoaded = false;
+  let forcePasswordChange = false;
+  let authState = {
+    authenticated: false,
+    authEnabled: true,
+    username: null,
+    mustChangePassword: false,
+  };
 
   // ---------- API 封装 ----------
   async function api(path, { method = 'GET', body } = {}) {
     const headers = {};
-    const token = localStorage.getItem('cm_token') || '';
-    if (token) headers['Authorization'] = `Bearer ${token}`;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    const res = await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
-    if (res.status === 401) {
-      updateAuthBadge(false); // 同步登录状态，避免徽章与实际不一致
-      if (!$('#token-modal').open) openTokenModal(true);
-      throw new Error('令牌不正确或已失效，请重新输入');
-    }
+    const res = await fetch(path, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      credentials: 'same-origin',
+    });
     let data = null;
     try { data = await res.json(); } catch { /* non-json */ }
+    if (res.status === 401) {
+      requireLogin((data && data.error) || '登录状态已失效，请重新登录');
+      throw new Error((data && data.error) || '请先登录');
+    }
+    if (res.status === 428 || (data && data.code === 'PASSWORD_CHANGE_REQUIRED')) {
+      openPasswordModal(true);
+      throw new Error((data && data.error) || '首次登录必须先修改密码');
+    }
     if (!res.ok) throw new Error((data && data.error) || `请求失败 (${res.status})`);
     return data;
   }
@@ -192,14 +206,14 @@
 
   // ---------- 预览 / 校验 / 应用 ----------
   async function fetchAuthed(path) {
-    const headers = {};
-    const token = localStorage.getItem('cm_token') || '';
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-    const res = await fetch(path, { headers });
+    const res = await fetch(path, { credentials: 'same-origin' });
     if (res.status === 401) {
-      updateAuthBadge(false);
-      if (!$('#token-modal').open) openTokenModal(true);
-      throw new Error('未登录或令牌无效，请先输入令牌');
+      requireLogin('登录状态已失效，请重新登录');
+      throw new Error('请先登录');
+    }
+    if (res.status === 428) {
+      openPasswordModal(true);
+      throw new Error('首次登录必须先修改密码');
     }
     return res;
   }
@@ -248,69 +262,234 @@
     $('#result-modal').showModal();
   }
 
-  // ---------- Token ----------
-  let authed = false;
-  function updateAuthBadge(ok) {
-    authed = ok;
+  // ---------- 账号 / 会话 ----------
+  function updateAuthState(next) {
+    authState = { ...authState, ...next };
+    updateAuthBadge();
+  }
+
+  function updateAuthBadge() {
     const badge = $('#auth-badge');
-    badge.textContent = ok ? '🔑 已登录' : '🔑 未登录';
-    badge.className = `badge ${ok ? 'badge-ok' : 'badge-bad'}`;
-    badge.title = ok ? '令牌已验证有效，操作自动携带' : '令牌无效或缺失，需要重新登录';
-  }
-
-  /** 真实校验 token：只有请求通过才算已登录（避免徽章与实际状态不一致）。 */
-  async function verifyAuth() {
-    const token = localStorage.getItem('cm_token');
-    if (!token) { updateAuthBadge(false); return false; }
-    try {
-      const res = await fetch('/api/meta', { headers: { Authorization: `Bearer ${token}` } });
-      if (res.status === 200) { updateAuthBadge(true); return true; }
-      if (res.status === 401) { updateAuthBadge(false); return false; }
-      return authed; // 其他错误保持原状态
-    } catch {
-      return authed;
-    }
-  }
-
-  function openTokenModal(force = false) {
-    const has = !!localStorage.getItem('cm_token');
-    if (!force && !has) { toast('当前服务未开启鉴权'); return; }
-    $('#f-token').value = localStorage.getItem('cm_token') || '';
-    const errEl = $('#token-error');
-    if (errEl) errEl.classList.add('hidden');
-    $('#token-status').textContent = has
-      ? '✅ 令牌已保存在本浏览器，之后操作无需重复输入；如需更换请直接修改后保存。'
-      : '服务已强制鉴权：请输入令牌（服务器启动日志可见，或由管理员设置 AUTH_TOKEN）。只需输入一次，浏览器会记住。';
-    $('#token-modal').showModal();
-  }
-
-  async function saveToken() {
-    const v = $('#f-token').value.trim();
-    const errEl = $('#token-error');
-    if (errEl) errEl.classList.add('hidden');
-    if (!v) {
-      localStorage.removeItem('cm_token');
-      $('#token-modal').close();
-      updateAuthBadge(false);
-      toast('已清除 Token');
+    const accountBtn = $('#btn-account');
+    if (!authState.authEnabled) {
+      badge.textContent = '鉴权已关闭';
+      badge.className = 'badge badge-unknown';
+      badge.title = '服务端已通过 AUTH_DISABLED 关闭账号密码登录';
+      accountBtn.textContent = '👤 本地模式';
       return;
     }
-    // 先向后端验证令牌，通过才保存
+    if (!authState.authenticated) {
+      badge.textContent = '👤 未登录';
+      badge.className = 'badge badge-bad';
+      badge.title = '需要账号密码登录';
+      accountBtn.textContent = '👤 登录';
+      return;
+    }
+    badge.textContent = authState.mustChangePassword
+      ? `👤 ${authState.username || 'admin'} · 待改密`
+      : `👤 ${authState.username || 'admin'}`;
+    badge.className = `badge ${authState.mustChangePassword ? 'badge-warn' : 'badge-ok'}`;
+    badge.title = authState.mustChangePassword ? '首次登录必须先修改密码' : '账号已登录';
+    accountBtn.textContent = `👤 ${authState.username || '账户'}`;
+  }
+
+  function safeClose(id) {
+    const dialog = $(`#${id}`);
+    if (dialog && dialog.open) dialog.close();
+  }
+
+  function clearWorkspace() {
+    appLoaded = false;
+    $('#rules-tbody').innerHTML = '';
+    $('#stat-total').textContent = '–';
+    $('#stat-enabled').textContent = '–';
+    $('#stat-path').textContent = '–';
+    $('#rule-count').textContent = '0 条';
+    $('#empty-state').classList.add('hidden');
+    $('#caddy-badge').textContent = 'Caddy 检测中…';
+    $('#caddy-badge').className = 'badge badge-unknown';
+  }
+
+  function requireLogin(message = '') {
+    safeClose('account-modal');
+    safeClose('password-modal');
+    safeClose('settings-modal');
+    updateAuthState({ authenticated: false, username: null, mustChangePassword: false });
+    clearWorkspace();
+    openLoginModal(message);
+  }
+
+  function openLoginModal(message = '') {
+    if (authState.authenticated) return;
+    safeClose('account-modal');
+    safeClose('password-modal');
+    $('#login-error').classList.add('hidden');
+    $('#f-login-password').value = '';
+    if (!$('#f-login-username').value.trim()) $('#f-login-username').value = 'admin';
+    $('#login-status').textContent = message
+      || '首次安装默认账号为 admin；未配置 .env 时初始密码为 nicaicaikan，首次登录后必须修改。';
+    if (!$('#login-modal').open) $('#login-modal').showModal();
+    setTimeout(() => $('#f-login-password').focus(), 0);
+  }
+
+  function openPasswordModal(force = false) {
+    if (!authState.authenticated) {
+      requireLogin('请先登录，再修改密码');
+      return;
+    }
+    if (!authState.authEnabled) {
+      toast('当前已关闭账号密码鉴权', 'err');
+      return;
+    }
+    forcePasswordChange = Boolean(force);
+    safeClose('login-modal');
+    safeClose('account-modal');
+    safeClose('settings-modal');
+    $('#password-error').classList.add('hidden');
+    $('#f-current-password').value = '';
+    $('#f-new-password').value = '';
+    $('#f-confirm-password').value = '';
+    $('#password-title').textContent = forcePasswordChange ? '首次登录：修改密码' : '修改密码';
+    $('#password-status').textContent = forcePasswordChange
+      ? `账号 ${authState.username || 'admin'} 正在使用初始密码，修改后才能进入管理面板。`
+      : '新密码至少 8 个字符，保存后会退出其他已登录会话。';
+    $('#btn-password-close').classList.toggle('hidden', forcePasswordChange);
+    $('#btn-password-cancel').classList.toggle('hidden', forcePasswordChange);
+    if (!$('#password-modal').open) $('#password-modal').showModal();
+    setTimeout(() => $('#f-current-password').focus(), 0);
+  }
+
+  function showFormError(selector, message) {
+    const el = $(selector);
+    el.textContent = message;
+    el.classList.remove('hidden');
+  }
+
+  async function fetchSession() {
+    const res = await fetch('/api/auth/session', { credentials: 'same-origin' });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error((data && data.error) || `会话查询失败 (${res.status})`);
+    return data;
+  }
+
+  async function submitLogin(e) {
+    e.preventDefault();
+    const btn = $('#btn-login');
+    const username = $('#f-login-username').value.trim();
+    const password = $('#f-login-password').value;
+    $('#login-error').classList.add('hidden');
+    btn.disabled = true;
+    btn.textContent = '登录中…';
     try {
-      const res = await fetch('/api/meta', { headers: { Authorization: `Bearer ${v}` } });
-      if (res.status === 401) {
-        errEl.textContent = '❌ 令牌不正确或已失效，请核对后重新输入';
-        errEl.classList.remove('hidden');
-        return; // 不关弹窗，让用户直接改
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+        credentials: 'same-origin',
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        showFormError('#login-error', (data && data.error) || `登录失败 (${res.status})`);
+        return;
       }
-      if (!res.ok) throw new Error(`验证失败 (HTTP ${res.status})`);
-      localStorage.setItem('cm_token', v);
-      $('#token-modal').close();
-      updateAuthBadge(true);
-      toast('Token 已保存，正在加载…');
-      meta = await api('/api/meta');
-      await Promise.all([loadRules(), refreshStatus()]);
-    } catch (err) { toast(err.message, 'err'); }
+      updateAuthState({
+        authenticated: true,
+        authEnabled: data.authEnabled !== false,
+        username: data.username || username,
+        mustChangePassword: Boolean(data.mustChangePassword),
+      });
+      $('#f-login-password').value = '';
+      safeClose('login-modal');
+      if (authState.mustChangePassword) {
+        openPasswordModal(true);
+        return;
+      }
+      toast('登录成功');
+      await loadWorkspace();
+    } catch (err) {
+      showFormError('#login-error', err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '登录';
+    }
+  }
+
+  async function submitPasswordChange(e) {
+    e.preventDefault();
+    const btn = $('#btn-password-save');
+    const currentPassword = $('#f-current-password').value;
+    const newPassword = $('#f-new-password').value;
+    const confirmPassword = $('#f-confirm-password').value;
+    $('#password-error').classList.add('hidden');
+    if (newPassword !== confirmPassword) {
+      showFormError('#password-error', '两次输入的新密码不一致');
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = '保存中…';
+    try {
+      const res = await fetch('/api/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword }),
+        credentials: 'same-origin',
+      });
+      const data = await res.json().catch(() => null);
+      if (res.status === 401) {
+        requireLogin('登录状态已失效，请重新登录');
+        return;
+      }
+      if (!res.ok) {
+        showFormError('#password-error', (data && data.error) || `保存失败 (${res.status})`);
+        return;
+      }
+      forcePasswordChange = false;
+      safeClose('password-modal');
+      updateAuthState({
+        authenticated: true,
+        username: data.username || authState.username,
+        mustChangePassword: false,
+      });
+      toast('密码已修改，其他旧会话已退出');
+      await loadWorkspace();
+    } catch (err) {
+      showFormError('#password-error', err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '保存新密码';
+    }
+  }
+
+  async function logout() {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    } catch { /* 本地状态仍应清理 */ }
+    safeClose('account-modal');
+    safeClose('password-modal');
+    safeClose('settings-modal');
+    updateAuthState({ authenticated: false, username: null, mustChangePassword: false });
+    clearWorkspace();
+    toast('已退出登录');
+    openLoginModal();
+  }
+
+  function openAccountModal() {
+    if (!authState.authenticated) {
+      openLoginModal();
+      return;
+    }
+    $('#account-username').textContent = authState.username || 'admin';
+    $('#account-status').textContent = authState.mustChangePassword ? '首次登录，需要修改密码' : '已登录';
+    $('#btn-account-password').classList.toggle('hidden', !authState.authEnabled);
+    $('#btn-account-logout').classList.toggle('hidden', !authState.authEnabled);
+    $('#account-modal').showModal();
+  }
+
+  async function loadWorkspace() {
+    if (!authState.authenticated || authState.mustChangePassword || appLoaded) return;
+    meta = await api('/api/meta');
+    await Promise.all([loadRules(), refreshStatus()]);
+    appLoaded = true;
   }
 
   // ---------- Caddyfile 路径设置 ----------
@@ -321,6 +500,11 @@
     default: '默认路径',
     'running-caddy': '运行中的 Caddy',
   };
+  const AUTH_SOURCE_LABEL = {
+    env: '本地 .env / 环境变量',
+    settings: '本地已修改密码',
+    default: '首次安装默认凭据',
+  };
   async function openSettings() {
     try {
       const c = await api('/api/config');
@@ -328,12 +512,13 @@
       const src = $('#cfg-source');
       src.textContent = SOURCE_LABEL[c.source] || c.source;
       src.className = `tag ${c.source === 'manual' || c.source === 'env' ? 'tag-tls-internal' : 'tag-dns'}`;
-      const TOKEN_SOURCE = { env: '环境变量（Ansible/系统注入）', settings: '已持久化', generated: '自动生成' };
-      const ts = $('#cfg-token-source');
-      if (ts) {
-        ts.textContent = TOKEN_SOURCE[c.authTokenSource] || c.authTokenSource || '-';
-        ts.className = `tag ${c.authTokenSource === 'env' ? 'tag-tls-internal' : 'tag-dns'}`;
-      }
+      $('#cfg-username').textContent = c.username || authState.username || '-';
+      const authSource = $('#cfg-auth-source');
+      authSource.textContent = AUTH_SOURCE_LABEL[c.authSource] || c.authSource || '-';
+      authSource.className = `tag ${c.authSource === 'settings' ? 'tag-tls-off' : 'tag-dns'}`;
+      $('#cfg-auth-mode').textContent = authState.authEnabled
+        ? '本地账号密码（HttpOnly Cookie 会话）'
+        : '已关闭（AUTH_DISABLED）';
       $('#f-cfgpath').value = c.source === 'manual' ? c.caddyfilePath : '';
       $('#f-fallback').checked = c.fallbackEnabled !== false;
       $('#f-fallback-status').value = c.fallbackStatus || 503;
@@ -534,20 +719,20 @@
     $('#btn-settings').addEventListener('click', openSettings);
     $('#btn-cfg-save').addEventListener('click', saveCfgPath);
     $('#btn-cfg-auto').addEventListener('click', () => { $('#f-cfgpath').value = ''; saveCfgPath(); });
+    $('#btn-settings-password').addEventListener('click', () => openPasswordModal(false));
     $('#f-dnsmode').addEventListener('change', toggleDnsFields);
-    $('#btn-token').addEventListener('click', () => openTokenModal());
-    $('#btn-token-save').addEventListener('click', saveToken);
-    $('#btn-token-clear').addEventListener('click', async () => {
-      localStorage.removeItem('cm_token');
-      updateAuthBadge(false);
-      $('#token-modal').close();
-      toast('已退出登录');
-      await new Promise((r) => setTimeout(r, 300));
-      openTokenModal(true);
-    });
+    $('#btn-account').addEventListener('click', openAccountModal);
+    $('#btn-account-password').addEventListener('click', () => openPasswordModal(false));
+    $('#btn-account-logout').addEventListener('click', logout);
+    $('#login-form').addEventListener('submit', submitLogin);
+    $('#change-password-form').addEventListener('submit', submitPasswordChange);
     $('#rule-form').addEventListener('submit', saveRule);
 
     $$('[data-close]').forEach((b) => b.addEventListener('click', () => $(`#${b.dataset.close}`).close()));
+    $('#login-modal').addEventListener('cancel', (e) => e.preventDefault());
+    $('#password-modal').addEventListener('cancel', (e) => {
+      if (forcePasswordChange) e.preventDefault();
+    });
 
     $('#rules-tbody').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-act]');
@@ -565,21 +750,25 @@
   // ---------- 启动 ----------
   async function init() {
     bind();
-    if (!localStorage.getItem('cm_token')) {
-      updateAuthBadge(false);
-      openTokenModal(true); // 服务默认强制鉴权，首次使用先输入令牌
-      return;
-    }
-    const ok = await verifyAuth(); // 真实校验，避免"显示已登录但操作 401"
-    if (!ok) {
-      openTokenModal(true);
-      return;
-    }
-    try { meta = await api('/api/meta'); } catch { /* ignore */ }
+    updateAuthBadge();
     try {
-      await Promise.all([loadRules(), refreshStatus()]);
+      const session = await fetchSession();
+      updateAuthState(session);
+      if (!session.authenticated) {
+        clearWorkspace();
+        openLoginModal();
+        return;
+      }
+      if (session.mustChangePassword) {
+        clearWorkspace();
+        openPasswordModal(true);
+        return;
+      }
+      await loadWorkspace();
     } catch (err) {
-      toast(err.message, 'err');
+      updateAuthState({ authenticated: false, username: null, mustChangePassword: false });
+      clearWorkspace();
+      openLoginModal(`无法连接认证服务：${err.message}`);
     }
   }
 

@@ -14,7 +14,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'caddymanager-test-'));
 const fakeCaddy = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'fake-caddy');
 
 const config = {
-  ...loadConfig({}),
+  ...loadConfig({ DATA_DIR: tmp, AUTH_DISABLED: '1' }),
   host: '127.0.0.1',
   port: 0,
   dataDir: tmp,
@@ -23,7 +23,7 @@ const config = {
   caddyBin: fakeCaddy,
   caddyReloadCmd: '',
   caddyStartCmd: '',
-  authToken: '',
+  authEnabled: false,
   globalTlsEmail: '',
 };
 
@@ -315,16 +315,6 @@ test('config: 读取当前路径并手动指定新路径', async () => {
 test('config: 相对路径被拒绝', async () => {
   const r = await call('PUT', '/api/config/caddyfile-path', { path: 'relative/path' });
   assert.equal(r.status, 400);
-});
-
-// ---------- 鉴权 ----------
-test('鉴权：设置 token 后无 token 请求被拒、带 token 通过', async () => {
-  config.authToken = 'test-secret-123';
-  const denied = await call('GET', '/api/rules');
-  assert.equal(denied.status, 401);
-  const res = await fetch(base + '/api/rules', { headers: { Authorization: 'Bearer test-secret-123' } });
-  assert.equal(res.status, 200);
-  config.authToken = '';
 });
 
 // ---------- 通配符域名 ----------

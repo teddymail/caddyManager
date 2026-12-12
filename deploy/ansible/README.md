@@ -25,7 +25,8 @@ vim inventory/production/hosts          # 换成真实 IP / 用户名
 
 # 2) 按需修改变量
 vim inventory/production/group_vars/all.yml
-#    - caddymanager_auth_token: "your-strong-password"   （设置初始密码；留空则自动生成）
+#    - caddymanager_admin_username: "admin"              （首次登录账号）
+#    - caddymanager_admin_password: "your-password"       （首次登录密码，登录后强制修改）
 #    - caddymanager_reload_cmd: "systemctl reload caddy"   （caddy 由 systemd 管理时）
 #    - arm64 主机: caddymanager_binary_src 改成 dist/caddymanager-linux-arm64
 
@@ -44,10 +45,13 @@ ansible-playbook -i inventory/production/hosts playbook.yml
 | `caddymanager_caddy_bin` | `/usr/bin/caddy` | caddy 可执行文件 |
 | `caddymanager_caddyfile_path` | `/etc/caddy/Caddyfile` | 生成的 Caddyfile |
 | `caddymanager_reload_cmd` | 空 | 生效指令，如 `systemctl reload caddy` |
-| `caddymanager_auth_token` | 空 | **初始密码/访问令牌（注入机制）**：留空时 Ansible 自动生成 32 位随机串并**注入**（保存在控制机 `./credentials/caddymanager_token`）；**手动指定则注入你设置的值**（也可用 `-e caddymanager_auth_token=xxx` 传入）。服务端只认「**有注入就用注入的，完全没设置才自动生成**」，注入优先级最高 |
+| `caddymanager_admin_username` | `admin` | 首次登录账号 |
+| `caddymanager_admin_password` | `nicaicaikan` | 首次登录密码；首次登录后强制修改，之后只保存哈希 |
+
+首次部署会在目标机创建 `{{ caddymanager_app_dir }}/.env`，权限 `0600`。如果文件已存在则保留，不会用 Ansible 变量覆盖已修改密码；服务端一旦在 `data/settings.json` 中检测到 `auth` 哈希，也会忽略 `.env` 中的初始密码。
 
 ## 特性
 - **幂等**：可重复执行，二进制/配置变更时自动重启服务
 - **无需 Node**：部署的只是一个自包含 ELF 可执行文件
-- **安全**：AUTH_TOKEN 自动生成、`no_log` 保护、健康检查通过才算成功
+- **安全**：本地 `.env` 初始凭据、首次登录强制改密、`no_log` 保护、公开 `/api/health` 检查通过才算成功
 - **自动生效**：面板「应用配置」自动让 Caddy 重新加载配置

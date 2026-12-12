@@ -2,7 +2,7 @@
 # Caddy Manager 部署 Playbook
 # 用法:
 #   ansible-playbook -i inventory/production/hosts playbook.yml
-#   # 首次运行后，访问令牌自动生成并保存在控制机 ./credentials/caddymanager_token
+#   # 首次安装会在目标机创建 /opt/caddymanager/.env，已有文件不覆盖
 - name: 部署 Caddy Manager
   hosts: caddymanager
   become: true
@@ -12,4 +12,4 @@
   post_tasks:
     - name: 提示访问地址
       ansible.builtin.debug:
-        msg: "面板: http://{{ inventory_hostname }}:{{ caddymanager_port }}  |  令牌: 见控制机 credentials/caddymanager_token"
+        msg: "面板: http://{{ inventory_hostname }}:{{ caddymanager_port }}  |  首次账号: {{ caddymanager_admin_username }}  |  初始密码见目标机 {{ caddymanager_app_dir }}/.env"

@@ -17,9 +17,9 @@
         </div>
       </div>
       <div class="topbar-right">
-        <span id="auth-badge" class="badge badge-unknown" title="鉴权状态">🔑 未登录</span>
+        <span id="auth-badge" class="badge badge-unknown" title="账号状态">👤 未登录</span>
         <span id="caddy-badge" class="badge badge-unknown">Caddy 检测中…</span>
-        <button id="btn-token" class="btn btn-ghost" title="查看/更换访问 Token">🔑 Token</button>
+        <button id="btn-account" class="btn btn-ghost" title="账号登录 / 退出">👤 登录</button>
       </div>
     </div>
   </header>
@@ -187,7 +187,8 @@
     </div>
     <div class="modal-body">
       <p class="muted">当前路径: <code id="cfg-path" class="cfg-code"></code> <span id="cfg-source" class="tag"></span></p>
-      <p class="muted">登录令牌来源: <span id="cfg-token-source" class="tag tag-dns"></span> <span class="hint">Ansible/环境变量注入优先，仅完全未设置时才自动生成</span></p>
+      <p class="muted">当前账号: <strong id="cfg-username">-</strong> <span id="cfg-auth-source" class="tag tag-dns"></span></p>
+      <p class="muted">认证方式: <span id="cfg-auth-mode">本地账号密码</span> <span class="hint">首次登录后必须修改初始密码，密码只保存哈希</span></p>
       <p class="muted">自动定位候选（点击即选用）:</p>
       <div id="cfg-candidates" class="cfg-candidates"></div>
       <label>手动指定（绝对路径，留空恢复自动定位）
@@ -220,6 +221,7 @@
       </div>
     </div>
     <div class="modal-foot">
+      <button id="btn-settings-password" class="btn btn-ghost" type="button">修改密码</button>
       <button id="btn-cfg-auto" class="btn btn-ghost" type="button">恢复自动定位</button>
       <button id="btn-cfg-save" class="btn btn-primary" type="button">保存</button>
     </div>
@@ -252,21 +254,76 @@
     </div>
   </dialog>
 
-  <!-- Token 弹窗 -->
-  <dialog id="token-modal">
+  <!-- 登录弹窗 -->
+  <dialog id="login-modal" class="auth-modal">
+    <form id="login-form">
+      <div class="modal-head">
+        <h3>账号登录</h3>
+      </div>
+      <div class="modal-body">
+        <p id="login-status" class="muted">首次安装默认账号为 admin；未配置 .env 时初始密码为 nicaicaikan，首次登录后必须修改。</p>
+        <p id="login-error" class="form-error hidden"></p>
+        <label>账号
+          <input id="f-login-username" type="text" value="admin" autocomplete="username" required />
+        </label>
+        <label>密码
+          <input id="f-login-password" type="password" autocomplete="current-password" required />
+        </label>
+      </div>
+      <div class="modal-foot">
+        <button id="btn-login" type="submit" class="btn btn-primary">登录</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 修改密码弹窗 -->
+  <dialog id="password-modal" class="auth-modal">
+    <form id="change-password-form">
+      <div class="modal-head">
+        <h3 id="password-title">修改密码</h3>
+        <button id="btn-password-close" type="button" class="btn-close" data-close="password-modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="password-status" class="muted"></p>
+        <p id="password-error" class="form-error hidden"></p>
+        <label>当前密码
+          <input id="f-current-password" type="password" autocomplete="current-password" required />
+        </label>
+        <label>新密码
+          <input id="f-new-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required />
+          <span class="hint">至少 8 个字符，且不能与当前密码相同</span>
+        </label>
+        <label>确认新密码
+          <input id="f-confirm-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required />
+        </label>
+      </div>
+      <div class="modal-foot">
+        <button id="btn-password-cancel" type="button" class="btn btn-ghost" data-close="password-modal">取消</button>
+        <button id="btn-password-save" type="submit" class="btn btn-primary">保存新密码</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 账户弹窗 -->
+  <dialog id="account-modal">
     <div class="modal-head">
-      <h3>访问 Token</h3>
-      <button type="button" class="btn-close" data-close="token-modal">✕</button>
+      <h3>账户</h3>
+      <button type="button" class="btn-close" data-close="account-modal">✕</button>
     </div>
     <div class="modal-body">
-      <p id="token-status" class="muted"></p>
-      <p id="token-error" class="token-error hidden"></p>
-      <input id="f-token" type="password" placeholder="输入 Bearer Token" autocomplete="off" />
+      <div class="account-summary">
+        <span class="account-avatar">👤</span>
+        <div>
+          <strong id="account-username">-</strong>
+          <div class="muted" id="account-status">已登录</div>
+        </div>
+      </div>
+      <p class="muted">登录状态保存在浏览器的 HttpOnly Cookie 中，页面不会保存密码或会话凭据。</p>
     </div>
     <div class="modal-foot">
-      <button type="button" class="btn btn-ghost" data-close="token-modal">取消</button>
-      <button id="btn-token-clear" class="btn btn-ghost" style="color:var(--danger)">清除并退出</button>
-      <button id="btn-token-save" class="btn btn-primary">保存</button>
+      <button id="btn-account-password" type="button" class="btn">修改密码</button>
+      <button id="btn-account-logout" type="button" class="btn btn-ghost danger-text">退出登录</button>
+      <button type="button" class="btn btn-ghost" data-close="account-modal">关闭</button>
     </div>
   </dialog>
 

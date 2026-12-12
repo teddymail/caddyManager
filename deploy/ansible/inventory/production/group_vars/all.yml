@@ -24,7 +24,7 @@ caddymanager_start_cmd: ""
 # 动态域名看门狗扫描间隔（毫秒）
 caddymanager_dns_watch_interval_ms: 5000
 
-# 访问令牌（初始密码）：留空 = 自动生成 32 位随机串（保存在控制机 ./credentials/caddymanager_token）；
-# 也可手动指定，例如：
-#   caddymanager_auth_token: "your-strong-password"
-caddymanager_auth_token: "" 
+# 首次登录账号密码。目标机已有 .env 时不会被覆盖。
+# 首次登录后会强制修改密码，修改结果只保存哈希到 data/settings.json。
+caddymanager_admin_username: admin
+caddymanager_admin_password: nicaicaikan

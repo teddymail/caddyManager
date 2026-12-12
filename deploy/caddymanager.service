@@ -12,11 +12,11 @@ WorkingDirectory=/opt/caddymanager
 ExecStart=/usr/bin/env node /opt/caddymanager/src/server.js
 Restart=on-failure
 RestartSec=3
-# 安全：生产必设 AUTH_TOKEN
 Environment=NODE_ENV=production
 Environment=PORT=8888
 Environment=HOST=0.0.0.0
 Environment=DATA_DIR=/opt/caddymanager/data
+Environment=ENV_FILE=/opt/caddymanager/.env
 Environment=CADDYFILE_PATH=/etc/caddy/Caddyfile
 Environment=CADDY_BIN=/usr/bin/caddy
 # 生效指令（按你的 caddy 部署方式选择）：
@@ -24,7 +24,6 @@ Environment=CADDY_BIN=/usr/bin/caddy
 #   官方容器/裸进程:      留空，服务会自动用 admin API / caddy reload
 # Environment=CADDY_RELOAD_CMD=systemctl reload caddy
 # Environment=CADDY_START_CMD=systemctl restart caddy
-# Environment=AUTH_TOKEN=请改成强随机串
 # 动态域名管理：manager 模式看门狗扫描间隔（毫秒）
 Environment=DNS_WATCH_INTERVAL_MS=5000
 # 关闭每条请求日志，提升吞吐（调试时可注释）

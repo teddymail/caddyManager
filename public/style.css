@@ -44,6 +44,7 @@ body {
 }
 .badge-ok { color: var(--success); border-color: rgba(52,211,153,.4); }
 .badge-bad { color: var(--danger); border-color: rgba(248,113,113,.4); }
+.badge-warn { color: var(--warn); border-color: rgba(251,191,36,.4); }
 .badge-unknown { color: var(--muted); }
 
 /* 布局 */
@@ -154,7 +155,18 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); }
 .check input { width: auto; margin: 0; }
 .req { color: var(--danger); }
 
-.token-error { color: var(--danger); font-size: 13px; font-weight: 600; margin: 0; }
+.form-error {
+  margin: 0; padding: 9px 12px; color: #fecaca; font-size: 13px; font-weight: 600;
+  background: rgba(248,113,113,.09); border: 1px solid rgba(248,113,113,.35); border-radius: 8px;
+}
+.danger-text { color: var(--danger); }
+
+.auth-modal { width: 430px; }
+.account-summary { display: flex; align-items: center; gap: 12px; }
+.account-avatar {
+  width: 44px; height: 44px; display: grid; place-items: center; flex: 0 0 44px;
+  background: var(--panel-2); border: 1px solid var(--border); border-radius: 50%; font-size: 20px;
+}
 
 .cfg-candidates { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
 .cfg-cand { text-align: left; font-size: 12px; word-break: break-all; }
@@ -212,4 +224,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); }
   .card-wide { grid-column: span 2; }
   .grid-2 { grid-template-columns: 1fr; }
   .rules { display: block; overflow-x: auto; white-space: nowrap; }
+  .topbar-inner { align-items: flex-start; flex-direction: column; }
+  .topbar-right { width: 100%; flex-wrap: wrap; }
+  .auth-modal .modal-foot { flex-wrap: wrap; }
 }

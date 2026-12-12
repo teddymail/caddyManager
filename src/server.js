@@ -3,8 +3,10 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig } from './config.js';
+import { loadEnvFile } from './env.js';
 import { createApp } from './app.js';
 
+const envFile = loadEnvFile();
 const config = loadConfig();
 const handler = createApp(config);
 
@@ -18,6 +20,7 @@ server.listen(config.port, config.host, () => {
   console.log(`  Caddyfile: ${config.caddyfilePath}`);
   console.log(`  Caddy 可执行: ${config.caddyBin}`);
   console.log(`  动态 DNS 看门狗: ${config.dnsWatchIntervalMs ? `每 ${config.dnsWatchIntervalMs}ms 扫描` : '关闭'}`);
+  if (envFile) console.log(`  本地配置: ${envFile}`);
   // 权限/依赖自检
   try {
     fs.accessSync(path.dirname(config.caddyfilePath), fs.constants.W_OK);
@@ -25,11 +28,20 @@ server.listen(config.port, config.host, () => {
     console.log(`  ⚠ 警告: Caddyfile 目标路径不可写: ${config.caddyfilePath}`);
     console.log(`    应用配置将无法写盘，请用 root 运行或设置 CADDYFILE_PATH 到可写目录`);
   }
-  const authSource = config.authTokenSource === 'generated' ? '自动生成' : config.authTokenSource === 'env' ? '来自 AUTH_TOKEN' : '持久化';
-  console.log(`  鉴权: 已启用 (Bearer Token · ${authSource})`);
-  if (config.authTokenSource === 'generated') {
-    console.log(`  ⚠ 访问令牌: ${config.authToken}`);
-    console.log(`    （面板首次打开需输入此令牌，请妥善保存）`);
+  if (config.authEnabled) {
+    const authSource = config.authSource === 'settings'
+      ? '本地已验证密码'
+      : config.authSource === 'env'
+        ? '本地 .env / 环境变量初始凭据'
+        : '首次安装默认凭据';
+    console.log(`  鉴权: 账号密码登录（账号 ${config.adminUsername} · ${authSource}）`);
+    if (config.mustChangePassword && config.authSource === 'default') {
+      console.log('  首次登录: 必须修改密码；未配置 .env 时默认密码为 nicaicaikan');
+    } else if (config.mustChangePassword) {
+      console.log('  首次登录: 必须修改密码；初始密码来自本地 .env / 环境变量');
+    }
+  } else {
+    console.log('  ⚠ 鉴权: 已关闭（AUTH_DISABLED）');
   }
   console.log(`==============================================`);
   handler.startDnsWatcher();

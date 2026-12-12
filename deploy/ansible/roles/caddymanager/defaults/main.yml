@@ -11,4 +11,5 @@ caddymanager_caddyfile_path: /etc/caddy/Caddyfile
 caddymanager_reload_cmd: ""
 caddymanager_start_cmd: ""
 caddymanager_dns_watch_interval_ms: 5000
-caddymanager_auth_token: ""
+caddymanager_admin_username: admin
+caddymanager_admin_password: nicaicaikan

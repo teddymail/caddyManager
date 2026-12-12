@@ -39,8 +39,8 @@ function writeRes(req, res, status, body, contentType, extraHeaders = {}) {
   }
 }
 
-export function sendJson(req, res, status, data) {
-  writeRes(req, res, status, JSON.stringify(data), 'application/json; charset=utf-8');
+export function sendJson(req, res, status, data, extraHeaders = {}) {
+  writeRes(req, res, status, JSON.stringify(data), 'application/json; charset=utf-8', extraHeaders);
 }
 
 export function sendText(req, res, status, text, contentType = 'text/plain; charset=utf-8') {
