@@ -58,13 +58,15 @@ test('初始规则为空', async () => {
   assert.deepEqual(data.rules, []);
 });
 
-test('登录页不暴露初始账号或密码', async () => {
+test('登录页不暴露初始账号或密码，顶部只有一个账号入口', async () => {
   const res = await fetch(base + '/');
   const html = await res.text();
   assert.equal(res.status, 200);
   assert.match(html, /请输入账号和密码后继续/);
   assert.ok(!html.includes('nicaicaikan'));
   assert.ok(!html.includes('value="admin"'));
+  assert.ok(!html.includes('id="auth-badge"'));
+  assert.equal((html.match(/id="btn-account"/g) || []).length, 1);
 });
 
 test('创建规则（校验通过）', async () => {

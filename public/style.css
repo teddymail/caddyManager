@@ -75,6 +75,8 @@ body {
 .btn-success { background: var(--success); border-color: var(--success); color: #052e1f; font-weight: 600; }
 .btn-success:hover { filter: brightness(1.1); color: #052e1f; }
 .btn-ghost { background: transparent; }
+.account-active { color: var(--success); border-color: rgba(52,211,153,.4); }
+.account-pending { color: var(--warn); border-color: rgba(251,191,36,.4); }
 .btn-close { background: transparent; border: none; color: var(--muted); font-size: 16px; cursor: pointer; }
 .btn-close:hover { color: var(--text); }
 

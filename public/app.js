@@ -265,32 +265,31 @@
   // ---------- 账号 / 会话 ----------
   function updateAuthState(next) {
     authState = { ...authState, ...next };
-    updateAuthBadge();
+    updateAccountButton();
   }
 
-  function updateAuthBadge() {
-    const badge = $('#auth-badge');
+  function updateAccountButton() {
     const accountBtn = $('#btn-account');
     if (!authState.authEnabled) {
-      badge.textContent = '鉴权已关闭';
-      badge.className = 'badge badge-unknown';
-      badge.title = '服务端已通过 AUTH_DISABLED 关闭账号密码登录';
       accountBtn.textContent = '👤 本地模式';
+      accountBtn.className = 'btn btn-ghost';
+      accountBtn.title = '服务端已通过 AUTH_DISABLED 关闭账号密码登录';
       return;
     }
     if (!authState.authenticated) {
-      badge.textContent = '👤 未登录';
-      badge.className = 'badge badge-bad';
-      badge.title = '需要账号密码登录';
       accountBtn.textContent = '👤 登录';
+      accountBtn.className = 'btn btn-ghost';
+      accountBtn.title = '需要账号密码登录';
       return;
     }
-    badge.textContent = authState.mustChangePassword
-      ? `👤 ${authState.username || 'admin'} · 待改密`
-      : `👤 ${authState.username || 'admin'}`;
-    badge.className = `badge ${authState.mustChangePassword ? 'badge-warn' : 'badge-ok'}`;
-    badge.title = authState.mustChangePassword ? '首次登录必须先修改密码' : '账号已登录';
-    accountBtn.textContent = `👤 ${authState.username || '账户'}`;
+    const username = authState.username || '账户';
+    accountBtn.textContent = authState.mustChangePassword
+      ? `👤 ${username} · 待改密`
+      : `👤 ${username}`;
+    accountBtn.className = `btn btn-ghost ${authState.mustChangePassword ? 'account-pending' : 'account-active'}`;
+    accountBtn.title = authState.mustChangePassword
+      ? '首次登录必须先修改密码'
+      : `账号 ${username} 已登录，点击管理账户`;
   }
 
   function safeClose(id) {
@@ -749,7 +748,7 @@
   // ---------- 启动 ----------
   async function init() {
     bind();
-    updateAuthBadge();
+    updateAccountButton();
     try {
       const session = await fetchSession();
       updateAuthState(session);
